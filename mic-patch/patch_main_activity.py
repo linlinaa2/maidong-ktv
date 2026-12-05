@@ -10,7 +10,8 @@
     2) onCreate 里 requestMicActivation 之后 4.5s 启动话筒服务
     3) 插入 startMicBridge() / showMicBridgeDialog()
     4) onDestroy 里释放话筒服务
-    5) 设置 → 音频控制 里加一条「手机话筒」入口(扫码用)
+    5) 旧版设置弹窗(音频控制页)里加一条「手机话筒」
+   6) 新版设置页(主页 → ⚙️ 设置)的条目列表顶部加一条「手机话筒」← 用户实际能看到的入口
 
 不修改任何既有行的内容, 只在锚点后插入。找不到锚点会直接报错退出(不改文件)。
 """
@@ -88,6 +89,18 @@ MENU_ADD = """                addSettingsItem(
 """
 
 
+# 新版设置页(showSettingsPage)的条目列表: 插成第一条, 一进设置就能看到。
+SETTINGS_PAGE_ANCHOR = "        val entries = listOf(\n"
+SETTINGS_PAGE_ADD = """        val entries = listOf(
+            SettingsEntry(
+                R.drawable.ic_ctrl_tv_mic_incr,
+                "手机话筒",
+                "手机当麦克风 · 扫码连接",
+                "扫码",
+            ) { showMicBridgeDialog() },
+"""
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -105,7 +118,8 @@ def main():
         ("onCreate 启动", BOOT_ANCHOR, BOOT_ANCHOR + BOOT_ADD),
         ("插入函数", FUNCS_ANCHOR, FUNCS_ADD + FUNCS_ANCHOR),
         ("onDestroy 释放", DESTROY_ANCHOR, DESTROY_ANCHOR + DESTROY_ADD),
-        ("设置菜单入口", MENU_ANCHOR, MENU_ANCHOR + MENU_ADD),
+        ("旧设置弹窗入口", MENU_ANCHOR, MENU_ANCHOR + MENU_ADD),
+        ("新版设置页入口", SETTINGS_PAGE_ANCHOR, SETTINGS_PAGE_ADD),
     ]
 
     out = src
@@ -130,7 +144,8 @@ def main():
     print("  2) onCreate: main.postDelayed({ startMicBridge() }, 4500L)")
     print("  3) startMicBridge() / showMicBridgeDialog()")
     print("  4) onDestroy: micBridge.stop()")
-    print("  5) 设置 → 音频控制 → 手机话筒(扫码)")
+    print("  5) 旧设置弹窗 → 音频控制 → 手机话筒")
+    print("  6) ⚙️ 设置 页首条 → 手机话筒(扫码)")
     return 0
 
 
