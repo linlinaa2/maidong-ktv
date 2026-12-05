@@ -44,7 +44,7 @@ if [ -f src/app/src/main/assets/mic.p12 ]; then
     cp -v src/app/src/main/assets/mic.crt "$TARGET/app/src/main/assets/"
   fi
 else
-  echo "!! 缺 assets/mic.p12 —— 先跑 certs/make-cert.sh 生成证书, 再重跑本脚本"
+  echo "!! 缺 assets/mic_key.der / mic_cert.der —— 先跑 certs/make-cert.sh 生成证书, 再重跑本脚本"
 fi
 
 echo
