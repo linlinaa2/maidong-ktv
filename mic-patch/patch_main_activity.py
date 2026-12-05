@@ -25,6 +25,12 @@ DECL_ADD = """    /** 手机话筒: 手机麦克风 → 本机扬声器(见 MicB
 
 BOOT_ANCHOR = "        main.postDelayed({ requestMicActivation() }, 4000L)\n"
 BOOT_ADD = """        main.postDelayed({ startMicBridge() }, 4500L)
+        // 还没有手机接入过 -> 自动把二维码摆到屏幕上, 免得用户找不到入口(可在弹窗点关闭)。
+        main.postDelayed({
+            runCatching {
+                if (micBridge.clients() == 0) showMicBridgeDialog()
+            }.onFailure { e -> Log.w("KtvMic", "自动弹二维码失败: " + e.message) }
+        }, 9000L)
 """
 
 FUNCS_ANCHOR = "    private fun startRemoteServer() {\n"
@@ -101,6 +107,20 @@ SETTINGS_PAGE_ADD = """        val entries = listOf(
 """
 
 
+# 「声音设置」弹窗里再放一条入口(第三处, 用户从任意路径都能撞见)
+SOUND_PAGE_ANCHOR = """        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(content, LinearLayout.LayoutParams(-1, -2))
+        }
+"""
+SOUND_PAGE_ADD = """        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(content, LinearLayout.LayoutParams(-1, -2))
+            addView(button("📱 手机话筒(扫码)", View.OnClickListener { v: View? -> showMicBridgeDialog() }))
+        }
+"""
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -120,6 +140,7 @@ def main():
         ("onDestroy 释放", DESTROY_ANCHOR, DESTROY_ANCHOR + DESTROY_ADD),
         ("旧设置弹窗入口", MENU_ANCHOR, MENU_ANCHOR + MENU_ADD),
         ("新版设置页入口", SETTINGS_PAGE_ANCHOR, SETTINGS_PAGE_ADD),
+        ("声音设置弹窗入口", SOUND_PAGE_ANCHOR, SOUND_PAGE_ADD),
     ]
 
     out = src
@@ -146,6 +167,7 @@ def main():
     print("  4) onDestroy: micBridge.stop()")
     print("  5) 旧设置弹窗 → 音频控制 → 手机话筒")
     print("  6) ⚙️ 设置 页首条 → 手机话筒(扫码)")
+    print("  7) 声音设置弹窗里 + 启动 9s 后自动弹二维码(手机没连过时)")
     return 0
 
 
