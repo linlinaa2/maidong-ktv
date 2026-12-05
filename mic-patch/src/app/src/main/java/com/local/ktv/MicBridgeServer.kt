@@ -8,6 +8,8 @@ import java.io.BufferedInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -55,6 +57,11 @@ class MicBridgeServer(
         private const val MAX_LINE_BYTES = 8 * 1024
         private val PORT_RANGE = 8788..8798
 
+        /** 原生话筒端(MicClientActivity)用的裸 TCP 端口, 与 HTTPS 端口分开。 */
+        private val PCM_PORT_RANGE = 8790..8799
+        private const val PCM_MAGIC = "MDM1"
+        private const val PCM_CHUNK_BYTES = 640      // 20ms @16k/mono/PCM16
+
         private const val OP_TEXT = 0x1
         private const val OP_BINARY = 0x2
         private const val OP_CLOSE = 0x8
@@ -68,6 +75,8 @@ class MicBridgeServer(
     @Volatile private var lastError: String? = null
     @Volatile private var clientCount = 0
     private var server: SSLServerSocket? = null
+    private var pcmServer: ServerSocket? = null
+    @Volatile private var pcmBoundPort = -1
 
     val isRunning: Boolean get() = running
     fun port(): Int = boundPort
@@ -78,6 +87,12 @@ class MicBridgeServer(
     /** 手机该访问的地址; [ip] 传当前局域网 IP(现取, 换网自动跟着变)。 */
     fun url(ip: String?): String? =
         if (running && boundPort > 0 && !ip.isNullOrBlank()) "https://$ip:$boundPort/mic" else null
+
+    fun pcmPort(): Int = pcmBoundPort
+
+    /** 原生话筒端(App)要填的 "IP:端口"。 */
+    fun pcmAddress(ip: String?): String? =
+        if (running && pcmBoundPort > 0 && !ip.isNullOrBlank()) "$ip:$pcmBoundPort" else null
 
     @Synchronized
     fun start(): Boolean {
@@ -116,6 +131,35 @@ class MicBridgeServer(
             }
         }
         Log.i(TAG, "手机话筒服务已启动, 端口 $boundPort")
+
+        // 裸 TCP 通道: 给原生话筒端用, 没有 TLS/WS 开销(局域网内)。
+        for (port in PCM_PORT_RANGE) {
+            try {
+                val s = ServerSocket()
+                s.reuseAddress = true
+                s.bind(InetSocketAddress(port), 16)
+                pcmServer = s
+                pcmBoundPort = port
+                break
+            } catch (e: Exception) {
+                // 端口被占, 换下一个
+            }
+        }
+        if (pcmServer == null) {
+            Log.w(TAG, "原生话筒端口 8790–8799 均被占用, 只有网页版可用")
+        } else {
+            pool.execute {
+                while (running) {
+                    val socket = try {
+                        pcmServer?.accept() ?: break
+                    } catch (e: Exception) {
+                        break
+                    }
+                    pool.execute { handlePcmClient(socket) }
+                }
+            }
+            Log.i(TAG, "原生话筒端已就绪: 端口 $pcmBoundPort")
+        }
         return true
     }
 
@@ -125,6 +169,9 @@ class MicBridgeServer(
         runCatching { server?.close() }
         server = null
         boundPort = -1
+        runCatching { pcmServer?.close() }
+        pcmServer = null
+        pcmBoundPort = -1
         clientCount = 0
         pool.shutdownNow()
         playback.stop()
@@ -204,6 +251,89 @@ class MicBridgeServer(
     }
 
     // ── 连接处理 ────────────────────────────────────────────────────────────
+
+    // ── 原生话筒端(裸 TCP PCM) ────────────────────────────────────────────
+
+    /**
+     * 原生话筒端连接: 先 4 字节魔数 "MDM1", 服务端回 "OK\n", 之后全是裸 PCM。
+     * 只接受私有网段对端(局域网), 避免把这个端口暴露到公网。
+     */
+    private fun handlePcmClient(socket: Socket) {
+        val host = socket.inetAddress?.hostAddress ?: "?"
+        if (!isPrivateIpv4(host)) {
+            Log.w(TAG, "拒绝非局域网话筒端: $host")
+            runCatching { socket.close() }
+            return
+        }
+        runCatching { socket.tcpNoDelay = true }
+        runCatching { socket.soTimeout = 30_000 }
+        val input: InputStream
+        try {
+            input = BufferedInputStream(socket.getInputStream())
+            val magic = ByteArray(PCM_MAGIC.length)
+            if (!readFully(input, magic, 0, magic.size)) return
+            if (String(magic, Charsets.US_ASCII) != PCM_MAGIC) {
+                Log.w(TAG, "话筒端握手不匹配: $host")
+                return
+            }
+            socket.getOutputStream().apply {
+                write("OK\n".toByteArray(Charsets.US_ASCII))
+                flush()
+            }
+            clientCount++
+            lastError = null
+            playback.start()
+            Log.i(TAG, "原生话筒端已接入: $host")
+
+            val buf = ByteArray(PCM_CHUNK_BYTES)
+            while (running) {
+                var read = 0
+                while (read < buf.size) {
+                    val n = input.read(buf, read, buf.size - read)
+                    if (n < 0) break
+                    read += n
+                }
+                if (read <= 0) break
+                playback.push(if (read == buf.size) buf.copyOf() else buf.copyOf(read))
+            }
+        } catch (e: IOException) {
+            Log.w(TAG, "话筒端断开: ${e.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "话筒端异常: ${e.message}")
+        } finally {
+            clientCount--
+            if (clientCount <= 0) {
+                clientCount = 0
+                playback.stop()
+            }
+            runCatching { socket.close() }
+        }
+    }
+
+    private fun readFully(input: InputStream, dst: ByteArray, offset: Int, length: Int): Boolean {
+        var done = 0
+        while (done < length) {
+            val n = input.read(dst, offset + done, length - done)
+            if (n < 0) return false
+            done += n
+        }
+        return true
+    }
+
+    /** 只认 10/8、172.16/12、192.168/16 这类局域网地址。 */
+    private fun isPrivateIpv4(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return host == "127.0.0.1"
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        return when {
+            a == 10 -> true
+            a == 172 && b in 16..31 -> true
+            a == 192 && b == 168 -> true
+            a == 127 -> true
+            else -> false
+        }
+    }
 
     private fun handleConnection(socket: Socket) {
         try {
