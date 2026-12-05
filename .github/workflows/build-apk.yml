@@ -49,7 +49,10 @@ jobs:
           grep -q '^android.useAndroidX' gradle.properties || echo 'android.useAndroidX=true' >> gradle.properties
           grep -q '^android.enableJetifier' gradle.properties || echo 'android.enableJetifier=true' >> gradle.properties
           grep -q '^android.suppressUnsupportedCompileSdk' gradle.properties || echo 'android.suppressUnsupportedCompileSdk=35' >> gradle.properties
-          echo 'org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' >> gradle.properties
+          grep -q '^org.gradle.jvmargs' gradle.properties || echo 'org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' >> gradle.properties
+          # Maven Central 偶发 429(Too Many Requests) 会让依赖解析直接失败, 加自动重试
+          grep -q 'repository.max.retries' gradle.properties || echo 'systemProp.org.gradle.internal.repository.max.retries=10' >> gradle.properties
+          grep -q 'repository.max.retry.backoff' gradle.properties || echo 'systemProp.org.gradle.internal.repository.max.retry.backoff=8000' >> gradle.properties
           cat gradle.properties
 
       - name: 改 MainActivity(自动接线)
