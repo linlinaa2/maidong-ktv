@@ -54,3 +54,20 @@ echo "  或照 MainActivity-接线.md 手工改"
 echo
 echo "然后编译:"
 echo "  cd $TARGET && ./gradlew assembleDebug    # release 会被 lint NewApi 阻断"
+
+# 改名: 让话筒版和原版图标名字不一样, 免得装了分不清(App 里叫「麦动」)。
+STRINGS="$TARGET/app/src/main/res/values/strings.xml"
+if [ -f "$STRINGS" ]; then
+  if grep -q '<string name="app_name">麦动</string>' "$STRINGS"; then
+    python3 - "$STRINGS" <<'PYEOF'
+import io,sys
+p=sys.argv[1]
+s=io.open(p,encoding='utf-8').read()
+s=s.replace('<string name="app_name">麦动</string>','<string name="app_name">麦动·话筒版</string>')
+io.open(p,'w',encoding='utf-8').write(s)
+PYEOF
+    echo "已改应用名: 麦动 -> 麦动·话筒版"
+  else
+    echo "应用名已是自定义或结构不同, 跳过改名"
+  fi
+fi
