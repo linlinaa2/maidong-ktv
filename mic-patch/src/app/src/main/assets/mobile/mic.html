@@ -41,6 +41,7 @@
   .card label:last-child{margin-bottom:0}
   input[type=range]{flex:1; accent-color:var(--accent); height:28px}
   input[type=checkbox]{width:22px;height:22px; accent-color:var(--accent)}
+  .card output{min-width:2.6em; text-align:right; color:var(--accent); font-variant-numeric:tabular-nums}
   .stats{display:grid; grid-template-columns:repeat(3,1fr); gap:10px; font-variant-numeric:tabular-nums}
   .stats div{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px}
   .stats b{display:block; font-size:19px; font-weight:600}
@@ -65,7 +66,8 @@
   </div>
 
   <div class="card">
-    <label>话筒音量 <input type="range" id="vol" min="0" max="100" value="70"></label>
+    <label>话筒音量 <input type="range" id="vol" min="0" max="100" value="100"></label>
+    <label>话筒增益 <output id="gainVal">3×</output><input type="range" id="gain" min="1" max="8" step="0.5" value="3"></label>
     <label>回声抑制（防啸叫） <input type="checkbox" id="aec" checked></label>
     <label>降噪 <input type="checkbox" id="ns" checked></label>
   </div>
@@ -82,6 +84,7 @@
       <li>手机上必须用 <b>Chrome / Edge</b> 打开，微信/QQ 内置浏览器不给麦克风权限。</li>
       <li>证书提示不安全 → 点「高级」→「继续前往」。或先把 <code>mic.crt</code> 装成手机信任的证书（设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书）。</li>
       <li>开始后电视没声音：确认电视播放器在放歌、电视音量没静音、手机和电视在同一 Wi-Fi。</li>
+      <li><b>人声偏小</b>：先把「话筒音量」拉满、把「话筒增益」往上推到 3×–6×（读数变红=削顶失真，往回收一点）；手机离嘴 15–25cm；「回声抑制」会压低人声，不啸叫就关掉它。</li>
       <li>啸叫（尖锐长鸣）：把手机拿离电视远一点、电视音量调小，或打开上面的「回声抑制」。</li>
       <li>声音一顿一顿：Wi-Fi 信号差。让手机连 5GHz，或靠近路由器。</li>
     </ol>
