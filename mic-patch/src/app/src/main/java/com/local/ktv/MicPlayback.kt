@@ -15,15 +15,17 @@ import java.util.concurrent.TimeUnit
  * 直接写进 STREAM_MUSIC —— Android 会把所有 STREAM_MUSIC 的 AudioTrack 自动混音,
  * 所以 IJK 的伴奏不需要改一行代码, 手机人声自然叠在伴奏上。
  *
- * 低延迟约定:
- * - 队列深度压到 8 帧(每帧约 32ms, 即 ~250ms 上限); 满了丢最旧的, 宁可断一下也不拖后。
- * - AudioTrack 缓冲区取 minBufferSize*4(约 2 个 writing burst), 不额外加大。
+ * 低延迟约定(演唱时人声越晚于伴奏越别扭, 这里每一毫秒都要省):
+ * - AudioTrack 缓冲区 = minBufferSize 本身(旧版取 *4, 白送了 100ms 以上延迟)。
+ * - 队列深度 6 帧(每帧约 11ms), 开播前先攒 3 帧再 play(), 抖动容忍 ~30ms 又不拖后。
+ * - 满了丢最旧的: 宁可断一下, 也不让延迟越堆越高。
  */
 class MicPlayback(private val sampleRate: Int = 16_000) {
 
     companion object {
         private const val TAG = "MicPlayback"
-        private const val QUEUE_CAPACITY = 8
+        private const val QUEUE_CAPACITY = 6
+        private const val PREROLL_CHUNKS = 3
     }
 
     private val queue = LinkedBlockingQueue<ByteArray>(QUEUE_CAPACITY)
@@ -48,7 +50,8 @@ class MicPlayback(private val sampleRate: Int = 16_000) {
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        val bufferBytes = if (minBuf > 0) minBuf * 4 else sampleRate * 2
+        // 别再 *4: 那是白加 100ms+ 延迟。minBufferSize 就是硬件一周期, 够用。
+        val bufferBytes = if (minBuf > 0) minBuf else sampleRate / 2
         val t = try {
             AudioTrack(
                 AudioManager.STREAM_MUSIC,
@@ -69,6 +72,9 @@ class MicPlayback(private val sampleRate: Int = 16_000) {
         }
         track = t
         applyVolume(t)
+        // API 23+ 可以明确把缓冲区锁到最小, 免得某些盒子默认给一大截
+        if (Build.VERSION.SDK_INT >= 23) lockBuffer(t, bufferBytes)
+        Log.i(TAG, "AudioTrack 缓冲=${bufferBytes}B 实际=${bufferFrames(t)}帧")
         queue.clear()
         droppedFrames = 0
         playedFrames = 0
@@ -97,6 +103,19 @@ class MicPlayback(private val sampleRate: Int = 16_000) {
         applyVolume(t)
     }
 
+    /** API 23+: 把硬件缓冲锁到最小(延迟直接少几十毫秒)。 */
+    @android.annotation.TargetApi(23)
+    private fun lockBuffer(t: AudioTrack, bytes: Int) {
+        runCatching { t.setBufferSizeInFrames(bytes) }
+    }
+
+    @android.annotation.TargetApi(23)
+    private fun bufferFrames(t: AudioTrack): Int = runCatching { t.bufferSizeInFrames }.getOrDefault(0)
+
+    /** API 24+: 欠载次数, 用于排查"一顿一顿"。 */
+    @android.annotation.TargetApi(24)
+    private fun underrunCountOf(t: AudioTrack): Int = runCatching { t.underrunCount }.getOrDefault(-1)
+
     /** API 19/20 上没有 AudioTrack.setVolume(API 21+), 用 setStereoVolume 兜住。 */
     @Suppress("DEPRECATION")
     private fun applyVolume(t: AudioTrack) {
@@ -120,10 +139,16 @@ class MicPlayback(private val sampleRate: Int = 16_000) {
             runCatching { t.stop() }
             runCatching { t.release() }
         }
-        Log.i(TAG, "话筒播放通道已关闭(播放=$playedFrames 丢帧=$droppedFrames)")
+        val underruns = if (Build.VERSION.SDK_INT >= 24) underrunCountOf(t) else -1
+        Log.i(TAG, "话筒播放通道已关闭(播放=$playedFrames 丢帧=$droppedFrames 欠载=$underruns)")
     }
 
     private fun writeLoop(t: AudioTrack) {
+        // 先攒几帧再开播: 直接 play() 会因为一上来没数据而咔哒/断头
+        val deadline = System.currentTimeMillis() + 400
+        while (running && queue.size < PREROLL_CHUNKS && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(5) } catch (e: InterruptedException) { return }
+        }
         runCatching { t.play() }
         while (running) {
             val chunk = try {
