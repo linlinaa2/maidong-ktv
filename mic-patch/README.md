@@ -12,7 +12,18 @@
 **蓝牙那条路是死的**：A2DP 只做「播放端 → 音箱」单向；HFP 的麦克风只在通话链路里，平板也没有「当 AG
 去取另一台手机麦克风」的 API。所以走 Wi-Fi，不走蓝牙。
 
-端到端延迟预期 **120–250ms**（5GHz Wi-Fi）。能跟唱，但比不上实体无线麦（20–40ms）。
+端到端延迟：网页版 **90–150ms**，原生话筒端 **50–90ms**（5GHz Wi-Fi）。
+能跟唱，但比不上实体无线麦（20–40ms）。
+
+同一个安装包里有两个入口，任选：
+
+| 入口 | 怎么用 | 延迟 |
+|---|---|---|
+| 🌐 网页版 | 手机 Chrome 扫电视上的二维码 | 90–150ms |
+| 📱 **麦动话筒**（原生） | 手机装**同一个 APK**，桌面点「麦动话筒」图标，填电视弹窗里的 `IP:端口` | **50–90ms** |
+
+原生端用 `AudioRecord` 直采 → 裸 TCP（无 TLS / 无 WebSocket / 无浏览器采集缓冲），
+这是不走蓝牙能做到的最低延迟。
 
 ---
 
@@ -77,6 +88,17 @@ cd /path/to/maidong-ktv && ./gradlew assembleDebug
 
 手机端只认 Chrome / Edge —— 微信、QQ、各家自带浏览器一律掐 `getUserMedia`。
 
+### 想更快：用原生话筒端（推荐）
+
+1. 手机也装**同一个 APK**（就是电视上那个）。
+2. 电视上「手机话筒」弹窗里除了二维码，还有一行 `延迟更低: … 打开后填 192.168.x.x:8790`。
+3. 手机桌面点新出现的「**麦动话筒**」图标 → 填那个 `IP:端口` → **开始当话筒** → 允许麦克风。
+4. 界面里有电平条和「话筒增益」1–8×；退出这个界面即断开。
+
+原生端协议：连上先发 `MDM1`，电视回 `OK
+`，之后全是裸 PCM（16kHz / 单声道 / 16bit，10ms 一块）。
+电视端只接受局域网私有 IP（10/172.16-31/192.168/127），端口 8790–8799。
+
 ---
 
 ## 目录内容
@@ -84,7 +106,8 @@ cd /path/to/maidong-ktv && ./gradlew assembleDebug
 | 文件 | 作用 |
 |---|---|
 | `src/.../MicBridgeServer.kt` | HTTPS + WebSocket 服务端（裸 socket + `SSLServerSocket`，零第三方依赖，8788–8798 端口） |
-| `src/.../MicPlayback.kt` | 16kHz PCM 低延迟播放（`AudioTrack(STREAM_MUSIC)`，队列 8 帧，满则丢旧帧） |
+| `src/.../MicPlayback.kt` | 16kHz PCM 低延迟播放（`AudioTrack(STREAM_MUSIC)`，队列 6 帧、3 帧预热、缓冲=minBufferSize） |
+| `src/.../MicClientActivity.kt` | 手机原生话筒端界面（`AudioRecord` 直采 → 裸 TCP），同一 APK 的第二个图标 |
 | `src/main/assets/mobile/mic.html` / `mic.js` | 手机端页面：采集 → 重采样 16kHz → WebSocket 推流，带电平/音量/统计/排查 |
 | `certs/make-cert.sh` | 用 keytool 生成 `assets/mic.p12` + 手机可安装的 `mic.crt` |
 | `apply.sh` | 把文件铺进源码树 |
