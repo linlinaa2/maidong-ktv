@@ -114,7 +114,7 @@ class MicPlayback(private val sampleRate: Int = 16_000) {
 
     /** API 24+: 欠载次数, 用于排查"一顿一顿"。 */
     @android.annotation.TargetApi(24)
-    private fun underrunCountOf(t: AudioTrack): Int = runCatching { t.underrunCount }.getOrDefault(-1)
+    private fun underrunCountOf(t: AudioTrack?): Int = runCatching { t?.underrunCount ?: -1 }.getOrDefault(-1)
 
     /** API 19/20 上没有 AudioTrack.setVolume(API 21+), 用 setStereoVolume 兜住。 */
     @Suppress("DEPRECATION")
