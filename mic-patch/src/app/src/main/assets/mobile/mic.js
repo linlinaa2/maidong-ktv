@@ -19,7 +19,7 @@
   var stSent = $('stSent'), stDrop = $('stDrop'), stLoss = $('stLoss');
 
   var TARGET_RATE = 16000;
-  var PROCESSOR_SIZE = 1024;      // 48k 下约 21ms 一块
+  var PROCESSOR_SIZE = 512;       // 48k 下约 10.7ms 一块(1024 会白加 20ms 延迟)
   var BUFFERED_LIMIT = 48000;     // WS 未发字节上限, 超过就丢帧(≈1.5s)
 
   var ws = null, ctx = null, stream = null, node = null, source = null;
