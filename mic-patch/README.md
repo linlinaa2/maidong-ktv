@@ -23,7 +23,7 @@
 装**全民K歌 TV 版**（电视/平板）+ 手机装全民K歌，同一 Wi-Fi 下手机扫码 → 手机就是麦克风，还带打分。
 代价：曲库是全民K歌的，不是麦动 KTV。
 
-### B. 保住麦动 KTV（要出一个 APK，用云端编译，本机不用装任何开发环境）
+### B. 保住麦动 KTV（已由云端编出 APK，见下）
 
 本补丁带一条 GitHub Actions 流水线：把仓库 fork 一下、补丁目录拖进去、粘一个 yml，云端自动编译出
 APK，点两下下载。全程不需要 JDK / Android SDK / Android Studio。
@@ -51,6 +51,20 @@ cd /path/to/maidong-ktv && ./gradlew assembleDebug
 ```
 
 ---
+
+## 已经编好的包
+
+`maidong-ktv-手机话筒版-debug.apk`（36 MB，包名 `com.local.ktv.qa`，debug 签名，minSdk 19 / targetSdk 25）
+
+- 编译记录：https://github.com/linlinaa2/maidong-ktv/actions
+- 源码：https://github.com/linlinaa2/maidong-ktv（fork，已含本补丁 + 流水线）
+- 想再编一次：仓库 **Actions → build-apk → Run workflow**，3 分钟内出新的 artifact。
+
+第一次跑 CI 踩到的三个坑（已修好并写进 `github-workflow/build-apk.yml`，你以后重建不会再遇到）：
+
+1. `android-actions/setup-android@v3` 必装 `tools` 包，而 Google 已把该包下架 → `Failed to find package 'tools'`。改成直接用 runner 自带的 `sdkmanager`。
+2. `apply.sh` 先 `cd` 到脚本目录再校验目标，传相对路径 `.` 时判空失败 → 改成先把目标解析成绝对路径。
+3. 上游仓库**没有** `gradle.properties`、没开 `android.useAndroidX` → `contains AndroidX dependencies, but the android.useAndroidX property is not enabled`。流水线里补写 `android.useAndroidX=true`。
 
 ## 用法（装好之后）
 
