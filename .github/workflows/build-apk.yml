@@ -41,6 +41,17 @@ jobs:
       - name: 铺补丁文件
         run: bash mic-patch/apply.sh .
 
+      # 上游仓库里没有 gradle.properties, 也没开 androidx 开关, 干净机器上会直接
+      # 报 "contains AndroidX dependencies, but the android.useAndroidX property is not enabled"。
+      - name: 打开 AndroidX 开关
+        run: |
+          touch gradle.properties
+          grep -q '^android.useAndroidX' gradle.properties || echo 'android.useAndroidX=true' >> gradle.properties
+          grep -q '^android.enableJetifier' gradle.properties || echo 'android.enableJetifier=true' >> gradle.properties
+          grep -q '^android.suppressUnsupportedCompileSdk' gradle.properties || echo 'android.suppressUnsupportedCompileSdk=35' >> gradle.properties
+          echo 'org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8' >> gradle.properties
+          cat gradle.properties
+
       - name: 改 MainActivity(自动接线)
         run: python3 mic-patch/patch_main_activity.py app/src/main/java/com/local/ktv/MainActivity.kt
 
