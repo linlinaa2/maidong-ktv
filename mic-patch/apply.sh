@@ -38,13 +38,19 @@ cp -v src/app/src/main/assets/mobile/mic.html "$TARGET/app/src/main/assets/mobil
 cp -v src/app/src/main/assets/mobile/mic.js   "$TARGET/app/src/main/assets/mobile/"
 
 echo
-if [ -f src/app/src/main/assets/mic.p12 ]; then
-  cp -v src/app/src/main/assets/mic.p12 "$TARGET/app/src/main/assets/"
-  if [ -f src/app/src/main/assets/mic.crt ]; then
-    cp -v src/app/src/main/assets/mic.crt "$TARGET/app/src/main/assets/"
+mkdir -p "$TARGET/app/src/main/assets"
+HAVE_CERT=1
+for f in mic_key.der mic_cert.der mic.crt; do
+  if [ -f "src/app/src/main/assets/$f" ]; then
+    cp -v "src/app/src/main/assets/$f" "$TARGET/app/src/main/assets/"
+  else
+    HAVE_CERT=0
   fi
-else
-  echo "!! 缺 assets/mic_key.der / mic_cert.der —— 先跑 certs/make-cert.sh 生成证书, 再重跑本脚本"
+done
+# 老版残留的 p12(有就兼容带上, 新代码用不到)
+[ -f src/app/src/main/assets/mic.p12 ] && cp -v src/app/src/main/assets/mic.p12 "$TARGET/app/src/main/assets/"
+if [ "$HAVE_CERT" = 0 ]; then
+  echo "!! 缺 assets/mic_key.der / mic_cert.der / mic.crt —— 先跑 certs/make-cert.sh 生成证书, 再重跑本脚本"
 fi
 
 echo
