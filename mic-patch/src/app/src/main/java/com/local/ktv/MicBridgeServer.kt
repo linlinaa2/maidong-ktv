@@ -43,6 +43,12 @@ class MicBridgeServer(
     companion object {
         private const val TAG = "MicBridgeServer"
         private const val WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+        // 证书材料: 由 certs/make-cert.sh 用 openssl 生成。
+        // 不用 PKCS12 —— JDK17 keytool 产的 p12 用 HmacPBESHA256 保护,
+        // Android 的 BouncyCastle 会抛 InvalidKeyException: No installed provider supports this key。
+        private const val KEY_DER_ASSET = "mic_key.der"     // PKCS#8, 未加密
+        private const val CERT_DER_ASSET = "mic_cert.der"   // X.509 DER
+        // 旧版残留的 PKCS12(有就兜底用, 没有也无所谓)
         private const val KEYSTORE_ASSET = "mic.p12"
         private const val KEYSTORE_PASS = "maidongmic"
         private const val MAX_FRAME_BYTES = 16 * 1024
@@ -126,16 +132,75 @@ class MicBridgeServer(
 
     // ── TLS ────────────────────────────────────────────────────────────────
 
-    private fun createSslContext(): SSLContext? = runCatching {
-        val keyStore = KeyStore.getInstance("PKCS12")
-        context.assets.open(KEYSTORE_ASSET).use { keyStore.load(it, KEYSTORE_PASS.toCharArray()) }
-        val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-        kmf.init(keyStore, KEYSTORE_PASS.toCharArray())
-        SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
-    }.getOrElse {
-        lastError = "证书加载失败(assets/$KEYSTORE_ASSET 缺失?): ${it.message}"
-        Log.e(TAG, "keystore 载入失败", it)
-        null
+    private fun createSslContext(): SSLContext? {
+        val kmf = loadKeyMaterial()
+        if (kmf == null) return null
+        return runCatching {
+            // 老设备(API 19/20)默认不启用 TLS1.2, 显式指定
+            val protocol = if (android.os.Build.VERSION.SDK_INT >= 21) "TLS" else "TLSv1.2"
+            SSLContext.getInstance(protocol).apply { init(kmf.keyManagers, null, null) }
+        }.getOrElse {
+            lastError = "TLS 初始化失败: ${it.message}"
+            Log.e(TAG, "SSLContext 初始化失败", it)
+            null
+        }
+    }
+
+    /**
+     * 装配密钥材料: 读 assets 里的 DER 私钥 + DER 证书, 在内存里拼一个空的 PKCS12 KeyStore 装进去。
+     * 全程不解析 PKCS12 的 MAC —— 这正是老 Android 解不开 keytool 新格式 p12 的原因。
+     */
+    private fun loadKeyMaterial(): KeyManagerFactory? {
+        val cert: java.security.cert.Certificate? = runCatching {
+            context.assets.open(CERT_DER_ASSET).use {
+                java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(it)
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "读不到 assets/$CERT_DER_ASSET: ${e.message}")
+            null
+        }
+        val privateKey: java.security.PrivateKey? = runCatching {
+            context.assets.open(KEY_DER_ASSET).use {
+                java.security.KeyFactory.getInstance("RSA")
+                    .generatePrivate(java.security.spec.PKCS8EncodedKeySpec(it.readBytes()))
+            }
+        }.getOrElse { e ->
+            Log.w(TAG, "读不到 assets/$KEY_DER_ASSET: ${e.message}")
+            null
+        }
+
+        if (cert != null && privateKey != null) {
+            // 空口令和占位口令各试一次: 个别机型的 PKCS12 实现不接受空口令
+            for (pass in listOf(charArrayOf(), KEYSTORE_PASS.toCharArray())) {
+                val kmf = runCatching {
+                    val keyStore = KeyStore.getInstance("PKCS12")
+                    keyStore.load(null, null)
+                    keyStore.setKeyEntry("mic", privateKey, pass, arrayOf(cert))
+                    KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                        init(keyStore, pass)
+                    }
+                }.getOrElse { e ->
+                    Log.w(TAG, "PKCS12 内存装配失败: ${e.message}")
+                    null
+                }
+                if (kmf != null) return kmf
+            }
+            lastError = "证书装配失败(该机型 PKCS12 不可用)"
+            Log.e(TAG, "证书装配失败")
+        }
+
+        // 兜底: 老版本打进去的 PKCS12(在本机用 openssl 生成的那种是能读的)
+        return runCatching {
+            val keyStore = KeyStore.getInstance("PKCS12")
+            context.assets.open(KEYSTORE_ASSET).use { keyStore.load(it, KEYSTORE_PASS.toCharArray()) }
+            KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                init(keyStore, KEYSTORE_PASS.toCharArray())
+            }
+        }.getOrElse { e ->
+            lastError = "证书加载失败: assets/$KEY_DER_ASSET 未打包? (${e.message})"
+            Log.e(TAG, "证书加载失败", e)
+            null
+        }
     }
 
     // ── 连接处理 ────────────────────────────────────────────────────────────
