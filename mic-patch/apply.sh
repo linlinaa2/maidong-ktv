@@ -1,14 +1,35 @@
 #!/usr/bin/env bash
 # 把补丁文件铺进 maidong-ktv 源码树（只新增文件，不动任何既有文件）。
-# 用法: ./apply.sh /path/to/maidong-ktv
+# 用法:
+#   ./apply.sh /path/to/maidong-ktv      # 绝对路径
+#   bash mic-patch/apply.sh .            # 在仓库根目录跑, 相对路径也行
 set -euo pipefail
-cd "$(dirname "$0")"
 
-TARGET="${1:-}"
-if [ -z "$TARGET" ] || [ ! -d "$TARGET/app/src/main" ]; then
+usage() {
   echo "用法: ./apply.sh /path/to/maidong-ktv  (要指向仓库根目录, 里面要有 app/src/main)"
+  echo "  例: bash mic-patch/apply.sh ."
+}
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+TARGET_ARG="${1:-}"
+if [ -z "$TARGET_ARG" ]; then
+  usage
   exit 1
 fi
+# 先把目标解析成绝对路径(相对路径是相对"你敲命令的地方", 不是相对本脚本)
+if ! TARGET="$(cd "$TARGET_ARG" 2>/dev/null && pwd)"; then
+  echo "目录不存在: $TARGET_ARG"
+  usage
+  exit 1
+fi
+if [ ! -d "$TARGET/app/src/main" ]; then
+  echo "这个目录里没有 app/src/main: $TARGET"
+  usage
+  exit 1
+fi
+
+cd "$SCRIPT_DIR"
 
 cp -v src/app/src/main/java/com/local/ktv/MicBridgeServer.kt "$TARGET/app/src/main/java/com/local/ktv/"
 cp -v src/app/src/main/java/com/local/ktv/MicPlayback.kt   "$TARGET/app/src/main/java/com/local/ktv/"
@@ -19,14 +40,17 @@ cp -v src/app/src/main/assets/mobile/mic.js   "$TARGET/app/src/main/assets/mobil
 echo
 if [ -f src/app/src/main/assets/mic.p12 ]; then
   cp -v src/app/src/main/assets/mic.p12 "$TARGET/app/src/main/assets/"
-  [ -f src/app/src/main/assets/mic.crt ] && cp -v src/app/src/main/assets/mic.crt "$TARGET/app/src/main/assets/"
+  if [ -f src/app/src/main/assets/mic.crt ]; then
+    cp -v src/app/src/main/assets/mic.crt "$TARGET/app/src/main/assets/"
+  fi
 else
   echo "!! 缺 assets/mic.p12 —— 先跑 certs/make-cert.sh 生成证书, 再重跑本脚本"
 fi
 
 echo
-echo "文件已铺好。剩下 MainActivity 的 3 处接线(必改) + 1 处二维码入口(可选), 见:"
-echo "  MainActivity-接线.md"
+echo "文件已铺好。接着改 MainActivity(5 处接线):"
+echo "  python3 patch_main_activity.py $TARGET/app/src/main/java/com/local/ktv/MainActivity.kt"
+echo "  或照 MainActivity-接线.md 手工改"
 echo
 echo "然后编译:"
-echo "  cd $TARGET && ./gradlew assembleRelease"
+echo "  cd $TARGET && ./gradlew assembleDebug    # release 会被 lint NewApi 阻断"
