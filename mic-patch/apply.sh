@@ -33,6 +33,7 @@ cd "$SCRIPT_DIR"
 
 cp -v src/app/src/main/java/com/local/ktv/MicBridgeServer.kt "$TARGET/app/src/main/java/com/local/ktv/"
 cp -v src/app/src/main/java/com/local/ktv/MicPlayback.kt   "$TARGET/app/src/main/java/com/local/ktv/"
+cp -v src/app/src/main/java/com/local/ktv/MicClientActivity.kt "$TARGET/app/src/main/java/com/local/ktv/"
 mkdir -p "$TARGET/app/src/main/assets/mobile"
 cp -v src/app/src/main/assets/mobile/mic.html "$TARGET/app/src/main/assets/mobile/"
 cp -v src/app/src/main/assets/mobile/mic.js   "$TARGET/app/src/main/assets/mobile/"
