@@ -12,10 +12,12 @@
     4) onDestroy 里释放话筒服务
     5) 旧版设置弹窗(音频控制页)里加一条「手机话筒」
    6) 新版设置页(主页 → ⚙️ 设置)的条目列表顶部加一条「手机话筒」← 用户实际能看到的入口
+   7) AndroidManifest 加 .MicClientActivity 启动项「麦动话筒」← 手机原生话筒端
 
 不修改任何既有行的内容, 只在锚点后插入。找不到锚点会直接报错退出(不改文件)。
 """
 import io
+import os
 import sys
 
 DECL_ANCHOR = "    private val remoteServer by lazy { LocalRemoteServer(this) }\n"
@@ -38,7 +40,7 @@ FUNCS_ADD = """    /** 启动「手机当话筒」服务(HTTPS + WebSocket, 端�
     private fun startMicBridge() {
         if (micBridge.isRunning) return
         if (micBridge.start()) {
-            Log.i("KtvMic", "手机话筒已就绪: " + micBridge.url(localIp()))
+            Log.i("KtvMic", "手机话筒已就绪: " + micBridge.url(localIp()) + " / 原生端 " + micBridge.pcmAddress(localIp()))
         } else {
             Log.w("KtvMic", "手机话筒启动失败: " + micBridge.error())
         }
@@ -58,8 +60,10 @@ FUNCS_ADD = """    /** 启动「手机当话筒」服务(HTTPS + WebSocket, 端�
         qr.setImageBitmap(qrBitmap(url, dp(240)))
         qr.setPadding(dp(12), dp(12), dp(12), dp(12))
         val tip = TextView(this)
+        val pcm = micBridge.pcmAddress(localIp())
         tip.text = "手机 Chrome 扫码 → 点「开始当话筒」\\n" + url +
-            "\\n第一次提示不安全: 高级 → 继续前往"
+            "\\n第一次提示不安全: 高级 → 继续前往" +
+            (if (pcm == null) "" else "\\n\\n延迟更低: 手机装「麦动话筒」App(同一个安装包),\\n打开后填 " + pcm)
         tip.textSize = 14f
         tip.gravity = Gravity.CENTER
         tip.setPadding(dp(8), dp(12), dp(8), 0)
@@ -121,6 +125,58 @@ SOUND_PAGE_ADD = """        val body = LinearLayout(this).apply {
 """
 
 
+MANIFEST_ANCHOR = "    </application>\n"
+MANIFEST_ADD = """        <!-- 手机话筒端: 手机装同一个包, 点这个图标直接进原生话筒(不用开 KTV 界面) -->
+        <activity
+            android:name=".MicClientActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize"
+            android:exported="true"
+            android:label="麦动话筒"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+"""
+
+
+def find_manifest(start_path):
+    """从 MainActivity.kt 往上找 app/src/main/AndroidManifest.xml。"""
+    d = os.path.dirname(os.path.abspath(start_path))
+    for _ in range(8):
+        cand = os.path.join(d, "AndroidManifest.xml")
+        if os.path.isfile(cand):
+            return cand
+        d = os.path.dirname(d)
+        if d in ("/", ""):
+            break
+    return None
+
+
+def patch_manifest(start_path):
+    """加 MicClientActivity(第二个启动图标)。失败只告警, 不阻断。"""
+    path = find_manifest(start_path)
+    if path is None:
+        print("! 找不到 AndroidManifest.xml, 手机上没有「麦动话筒」独立图标(仍可从设置里扫码用)")
+        return 0
+    with io.open(path, encoding="utf-8") as f:
+        src = f.read()
+    if "MicClientActivity" in src:
+        print("清单已含 MicClientActivity, 跳过")
+        return 0
+    if src.count(MANIFEST_ANCHOR) != 1:
+        print("! 清单里 </application> 不唯一, 跳过原生话筒图标")
+        return 0
+    out = src.replace(MANIFEST_ANCHOR, MANIFEST_ADD + MANIFEST_ANCHOR, 1)
+    with io.open(path, "w", encoding="utf-8") as f:
+        f.write(out)
+    print("已修改清单: " + path + " (新增 .MicClientActivity 启动项「麦动话筒」)")
+    return 0
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -168,6 +224,8 @@ def main():
     print("  5) 旧设置弹窗 → 音频控制 → 手机话筒")
     print("  6) ⚙️ 设置 页首条 → 手机话筒(扫码)")
     print("  7) 声音设置弹窗里 + 启动 9s 后自动弹二维码(手机没连过时)")
+    print("  8) 弹窗显示原生话筒端 IP:端口")
+    patch_manifest(path)
     return 0
 
 
