@@ -14,6 +14,8 @@
   var statusBox = $('status'), statusText = $('statusText'), meter = $('meter');
   var startBtn = $('start'), stopBtn = $('stop');
   var volEl = $('vol'), aecEl = $('aec'), nsEl = $('ns');
+  var gainEl = $('gain'), gainVal = $('gainVal');
+  var gainValue = 3;   // 数字增益倍数: 手机麦克风原始电平普遍偏低, 靠这个补
   var stSent = $('stSent'), stDrop = $('stDrop'), stLoss = $('stLoss');
 
   var TARGET_RATE = 16000;
@@ -23,8 +25,15 @@
   var ws = null, ctx = null, stream = null, node = null, source = null;
   var running = false;
   var sent = 0, dropped = 0;
-  var level = 0, wakeLock = null;
+  var level = 0, wakeLock = null, clipAt = 0;
   var rsPos = 0, rsLast = 0;
+
+  function storePref(k, v) {
+    try { localStorage.setItem('maidongMic.' + k, v); } catch (e) {}
+  }
+  function loadPref(k) {
+    try { return localStorage.getItem('maidongMic.' + k); } catch (e) { return null; }
+  }
 
   function setStatus(text, kind) {
     statusText.textContent = text;
@@ -43,6 +52,8 @@
   }
 
   function updateStats() {
+    // 增益读数在削顶时变红, 提示把增益调小
+    try { gainVal.style.color = (Date.now() - clipAt < 1500) ? 'var(--warn)' : ''; } catch (e) {}
     var total = sent + dropped;
     stSent.textContent = sent;
     stDrop.textContent = dropped;
@@ -114,6 +125,16 @@
     if (!ws || ws.readyState !== 1) return;
     var pcm = resampleToInt16(data);
     if (!pcm.length) return;
+    if (gainValue !== 1) {
+      // 数字增益 + 硬限幅(超过满量程就削顶, 避免回绕成爆音)
+      var clipped = false;
+      for (var k = 0; k < pcm.length; k++) {
+        var g = pcm[k] * gainValue;
+        if (g > 32767 || g < -32768) { clipped = true; g = g > 32767 ? 32767 : -32768; }
+        pcm[k] = g;
+      }
+      if (clipped) { clipAt = Date.now(); }
+    }
     if (ws.bufferedAmount > BUFFERED_LIMIT) { dropped++; updateStats(); return; }
     try {
       ws.send(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
@@ -187,7 +208,7 @@
     running = true;
     sent = 0; dropped = 0; rsPos = 0; rsLast = 0;
     updateStats();
-    sendJson({ cmd: 'volume', value: parseInt(volEl.value, 10) || 70 });
+    sendJson({ cmd: 'volume', value: parseInt(volEl.value, 10) || 100 });
     setStatus('正在当话筒 · ' + Math.round(ctx.sampleRate) + 'Hz → 16kHz', 'on');
     startBtn.disabled = true;
     stopBtn.disabled = false;
@@ -230,6 +251,25 @@
   volEl.addEventListener('input', function () {
     sendJson({ cmd: 'volume', value: parseInt(volEl.value, 10) || 0 });
   });
+
+  gainEl.addEventListener('input', function () {
+    var g = parseFloat(gainEl.value);
+    if (!(g > 0)) g = 1;
+    gainValue = g;
+    gainVal.textContent = g + '×';
+  });
+  gainEl.addEventListener('change', function () {
+    storePref('micGain', gainEl.value);
+  });
+  volEl.addEventListener('change', function () { storePref('micVol', volEl.value); });
+
+  // 记住上次的音量和增益(默认 100 / 3×)
+  var savedGain = loadPref('micGain');
+  if (savedGain) { gainEl.value = savedGain; gainEl.dispatchEvent(new Event('input')); }
+  var savedVol = loadPref('micVol');
+  if (savedVol !== null && savedVol !== '') {
+    volEl.value = savedVol;
+  }
 
   // 页面切后台/锁屏时浏览器会掐掉麦克风, 回来时提示重开
   document.addEventListener('visibilitychange', function () {
