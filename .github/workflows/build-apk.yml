@@ -63,6 +63,14 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
+      - name: 校验 APK 里该有的资产(缺了就当场失败, 不给你装坏包)
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          echo "APK=$APK"
+          for f in assets/mic_key.der assets/mic_cert.der assets/mic.crt assets/mobile/mic.html assets/mobile/mic.js; do
+            if unzip -l "$APK" | grep -q "$f"; then echo "  OK $f"; else echo "  !! 缺 $f"; exit 1; fi
+          done
+
       - name: 列出产物
         run: ls -lh app/build/outputs/apk/debug/
 
